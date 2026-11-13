@@ -12,15 +12,12 @@ enum Launcher {
         let args = CommandLine.arguments
         // Diagnostic modes that use the real key or Glow's network permission are for development:
         // in release builds they need `defaults write com.merterbil.glow enableTestHooks -bool YES`.
-        #if DEBUG
-        let diagnosticsAllowed = true
-        #else
-        let diagnosticsAllowed = UserDefaults.standard.bool(forKey: "enableTestHooks")
-        #endif
-        if !diagnosticsAllowed, args.contains("--e2e") || args.contains("--diagnose") {
+        #if !DEBUG
+        if !UserDefaults.standard.bool(forKey: "enableTestHooks"), args.contains("--e2e") || args.contains("--diagnose") {
             print("Diagnostics are disabled. Enable with: defaults write com.merterbil.glow enableTestHooks -bool YES")
             exit(2)
         }
+        #endif
         if args.contains("--e2e") {
             MainActor.assumeIsolated {
                 NSApplication.shared.setActivationPolicy(.prohibited)

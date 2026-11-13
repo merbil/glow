@@ -41,12 +41,12 @@ enum SelfTest {
     // MARK: Local network check
 
     private static func networkTests() {
-        let home = [LocalNetwork.subnet("192.168.178.30/24")!]
-        let other = [LocalNetwork.subnet("192.168.101.167/24")!]
-        check(LocalNetwork.verdict(for: "192.168.178.207", subnets: home) == .sameNetwork, "bridge on the Mac's /24")
-        check(LocalNetwork.verdict(for: "192.168.178.207", subnets: other) == .differentNetwork, "Mac on another /24 (the Oct 22 case)")
-        check(LocalNetwork.verdict(for: "192.168.178.207", subnets: other + home) == .sameNetwork, "any matching interface counts")
-        check(LocalNetwork.verdict(for: "192.168.178.207", subnets: []) == .noNetwork, "no network at all")
+        let home = [LocalNetwork.subnet("192.168.1.30/24")!]
+        let other = [LocalNetwork.subnet("192.168.50.167/24")!]
+        check(LocalNetwork.verdict(for: "192.168.1.20", subnets: home) == .sameNetwork, "bridge on the Mac's /24")
+        check(LocalNetwork.verdict(for: "192.168.1.20", subnets: other) == .differentNetwork, "Mac on another /24 (the Oct 22 case)")
+        check(LocalNetwork.verdict(for: "192.168.1.20", subnets: other + home) == .sameNetwork, "any matching interface counts")
+        check(LocalNetwork.verdict(for: "192.168.1.20", subnets: []) == .noNetwork, "no network at all")
         check(LocalNetwork.verdict(for: "fe80::1", subnets: home) == .unknown, "IPv6 bridge address: can't tell")
         check(LocalNetwork.verdict(for: "bridge.local", subnets: home) == .unknown, "host name: can't tell")
         check(LocalNetwork.verdict(for: "10.0.5.9", subnets: [LocalNetwork.subnet("10.0.0.2/16")!]) == .sameNetwork, "wider mask")
