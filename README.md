@@ -8,7 +8,7 @@ You don't need Siri, Alexa or your phone.</p>
   <a href="https://github.com/merbil/glow/releases/latest"><b>Download for Mac</b></a> ·
   <a href="https://merterbil.com/glow/">Website</a> ·
   <a href="RELEASE_NOTES.md">Release notes</a> ·
-  <a href="https://buymeacoffee.com/merbil">Buy me a coffee</a>
+  <a href="https://ko-fi.com/merterbil">Buy me a coffee</a>
 </p>
 
 <p align="center">
