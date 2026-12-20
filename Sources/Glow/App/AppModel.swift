@@ -26,7 +26,6 @@ struct LampSection: Identifiable {
 enum Page: Equatable {
     case lights
     case rename(String)          // lamp id
-    case confirmForget
 }
 
 /// Tabs of the Settings window.
@@ -44,6 +43,44 @@ enum AppearanceSetting: String, CaseIterable, Identifiable {
         case .dark: "Dark"
         }
     }
+}
+
+/// How the popover looks. Settings and menus stay native in every design.
+enum DesignSetting: String, CaseIterable, Identifiable {
+    case standard, risograph
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .standard: "Boring"
+        case .risograph: "Risograph"
+        }
+    }
+    /// Secondary text. The system's halves the ink, which is too faint for blue on paper.
+    var secondary: AnyShapeStyle { self == .risograph ? AnyShapeStyle(Riso.blue.opacity(0.85)) : AnyShapeStyle(.secondary) }
+}
+
+/// The delays offered for the All off button, in minutes (0: right away).
+enum AllOffDelay {
+    static let standard = 5
+    static let options = [0, 1, 5, 10, 15, 30, 45, 60]
+
+    static func settingTitle(_ minutes: Int) -> String {
+        switch minutes {
+        case 0: "Right away"
+        case 1: "1 minute"
+        case 60: "1 hour"
+        default: "\(minutes) minutes"
+        }
+    }
+
+    static func buttonTitle(_ minutes: Int) -> String {
+        minutes == 0 ? "All off" : "All off in " + short(minutes)
+    }
+
+    /// A room always gets a timer: its switch already turns it off right away.
+    static func roomMinutes(_ minutes: Int) -> Int { minutes == 0 ? standard : minutes }
+
+    static func short(_ minutes: Int) -> String { minutes == 60 ? "1 hour" : "\(minutes) min" }
 }
 
 enum AppInfo {
@@ -82,6 +119,17 @@ final class AppModel {
 
     // All-off timer
     private(set) var timerFireDate: Date?
+    /// The bridge is still creating the timer; the countdown starts when it answers.
+    private(set) var timerIsStarting = false
+
+    /// A room's "turn off in …" timer. `fireDate` is nil while the bridge is still creating it.
+    struct RoomTimer {
+        var fireDate: Date?
+        var ids: [String] = []
+        let token = UUID()
+    }
+    private(set) var roomTimers: [String: RoomTimer] = [:]          // by room id
+    @ObservationIgnored private var roomTimerTasks: [String: Task<Void, Never>] = [:]
 
     // Local-only customization
     private(set) var customNames: [String: String]
@@ -90,6 +138,8 @@ final class AppModel {
     private(set) var roomOrder: [String]
     private(set) var lampOrder: [String]
     private(set) var appearance: AppearanceSetting
+    private(set) var design: DesignSetting
+    private(set) var allOffMinutes: Int
 
     // Navigation inside the popover, and the Settings window
     var page: Page = .lights
@@ -149,6 +199,8 @@ final class AppModel {
         roomOrder = prefs.roomOrder
         lampOrder = prefs.lampOrder
         appearance = AppearanceSetting(rawValue: prefs.appearance) ?? .system
+        design = DesignSetting(rawValue: prefs.design) ?? .standard
+        allOffMinutes = prefs.allOffMinutes
         if demo { loadDemoData() }
         if let seen = prefs.lastSeenVersion {
             hasUnseenUpdate = seen != AppInfo.version
@@ -301,6 +353,7 @@ final class AppModel {
 
     func setRoomHidden(_ id: String, _ hidden: Bool) {
         if hidden { hiddenRoomIDs.insert(id) } else { hiddenRoomIDs.remove(id) }
+        if hidden { cancelRoomTimer(id) }           // a hidden room has no menu left to stop it from
         prefs.hiddenRoomIDs = hiddenRoomIDs
     }
 
@@ -320,6 +373,18 @@ final class AppModel {
         appearance = value
         prefs.appearance = value.rawValue
         applyAppearance()
+    }
+
+    func setDesign(_ value: DesignSetting) {
+        design = value
+        prefs.design = value.rawValue
+    }
+
+    /// Used from the next click on; a running timer keeps its time.
+    func setAllOffMinutes(_ minutes: Int) {
+        guard AllOffDelay.options.contains(minutes) else { return }
+        allOffMinutes = minutes
+        prefs.allOffMinutes = minutes
     }
 
     func applyAppearance() {
@@ -373,6 +438,7 @@ final class AppModel {
             isPaired = true
             connect(host: host, appKey: key)
             restorePendingTimer()
+            restoreRoomTimers()
         } else {
             beginOnboarding()
         }
@@ -695,12 +761,17 @@ final class AppModel {
         eventTask?.cancel()
         timerTask?.cancel()
         timerGeneration += 1
+        timerIsStarting = false
         client?.invalidate()
         client = nil
         lamps = [:]
         rooms = []
         timerFireDate = nil
         prefs.pendingTimer = nil
+        roomTimerTasks.values.forEach { $0.cancel() }
+        roomTimerTasks = [:]
+        roomTimers = [:]
+        prefs.pendingRoomTimers = [:]
         suppressEventsUntil = [:]
         pendingBrightness = [:]
         connection = .connecting
@@ -849,6 +920,7 @@ final class AppModel {
     func allOffNow() {
         Log.model.info("action: all off now")
         cancelTimer()
+        for id in Array(roomTimers.keys) { cancelRoomTimer(id) }
         guard let plan = allOffPlan else {
             for id in lamps.keys {
                 lamps[id]?.isOn = false
@@ -896,6 +968,18 @@ final class AppModel {
         return addresses
     }
 
+    /// The All off button: starts the timer set in Settings, or stops the one that's running
+    /// (also while the bridge is still creating it).
+    func toggleAllOff() {
+        if timerFireDate != nil || timerIsStarting {
+            cancelTimer()
+        } else if allOffMinutes == 0 {
+            allOffNow()
+        } else {
+            scheduleAllOff(minutes: allOffMinutes)
+        }
+    }
+
     func scheduleAllOff(minutes: Int) {
         let fireDate = Date().addingTimeInterval(TimeInterval(minutes * 60))
         if isDemo {
@@ -918,7 +1002,9 @@ final class AppModel {
         let generation = timerGeneration
         let old = prefs.pendingTimer
         prefs.pendingTimer = nil
+        timerIsStarting = true
         Task {
+            defer { if generation == timerGeneration { timerIsStarting = false } }
             guard let client else { return }
             var oldRemoved = true
             if let old {
@@ -958,6 +1044,7 @@ final class AppModel {
 
     func cancelTimer() {
         timerGeneration += 1
+        timerIsStarting = false
         timerTask?.cancel()
         timerFireDate = nil
         guard let pending = prefs.pendingTimer else { return }
@@ -983,6 +1070,100 @@ final class AppModel {
                 for id in self.lamps.keys { self.lamps[id]?.isOn = false }
             }
             // With a real bridge, the lamps report "off" through the event stream.
+        }
+    }
+
+    // MARK: Room timers
+
+    var roomTimerMinutes: Int { AllOffDelay.roomMinutes(allOffMinutes) }
+
+    /// Starts the room's timer with the minutes from Settings, or stops the one that's running.
+    func toggleRoomTimer(_ section: LampSection) {
+        if roomTimers[section.id] != nil { cancelRoomTimer(section.id) } else { scheduleRoomOff(section, minutes: roomTimerMinutes) }
+    }
+
+    /// Like the All off timer, for one room: runs on the bridge and leaves the room's hidden lamps alone.
+    private func scheduleRoomOff(_ section: LampSection, minutes: Int) {
+        Log.model.info("action: room off in \(minutes) min")
+        let fireDate = Date().addingTimeInterval(TimeInterval(minutes * 60))
+        if isDemo {
+            roomTimers[section.id] = RoomTimer(fireDate: fireDate)
+            armRoomTimer(section.id, fireDate: fireDate)
+            return
+        }
+        let whole = section.groupedLightID != nil && section.lamps.count == section.roomLamps.count
+        guard client != nil, let addresses = timerAddresses(whole ? ([section], []) : ([], section.lamps)), !addresses.isEmpty else {
+            showNotice("Couldn't set the timer on the bridge")
+            return
+        }
+        let timer = RoomTimer()
+        roomTimers[section.id] = timer
+        Task {
+            guard let client else { return }
+            do {
+                let ids = try await client.scheduleOff(addresses: addresses, after: minutes * 60)
+                // Stopped (or the bridge forgotten) while it was answering: remove what was just created.
+                guard roomTimers[section.id]?.token == timer.token, self.client === client else {
+                    if self.client === client { for id in ids { try? await client.cancelSchedule(id: id) } }
+                    return
+                }
+                roomTimers[section.id]?.ids = ids
+                roomTimers[section.id]?.fireDate = fireDate
+                prefs.pendingRoomTimers[section.id] = (ids, fireDate)
+                armRoomTimer(section.id, fireDate: fireDate)
+            } catch HueError.unauthorized {
+                if self.client === client { handleUnauthorized() }
+            } catch {
+                guard roomTimers[section.id]?.token == timer.token, self.client === client else { return }
+                roomTimers[section.id] = nil
+                showNotice("Couldn't set the timer on the bridge")
+            }
+        }
+    }
+
+    func cancelRoomTimer(_ id: String) {
+        guard let timer = clearRoomTimer(id), !timer.ids.isEmpty else { return }
+        send { client in
+            var failed = false
+            for id in timer.ids {
+                do { try await client.cancelSchedule(id: id) } catch { failed = true }
+            }
+            if failed { throw HueError.badResponse("timer cancel") }
+        }
+    }
+
+    @discardableResult
+    private func clearRoomTimer(_ id: String) -> RoomTimer? {
+        roomTimerTasks.removeValue(forKey: id)?.cancel()
+        prefs.pendingRoomTimers[id] = nil
+        return roomTimers.removeValue(forKey: id)
+    }
+
+    /// Ends the countdown when the bridge switches the room off.
+    private func armRoomTimer(_ id: String, fireDate: Date) {
+        roomTimerTasks[id]?.cancel()
+        roomTimerTasks[id] = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(max(0, fireDate.timeIntervalSinceNow)))
+            guard !Task.isCancelled, let self else { return }
+            if self.isDemo {
+                for lamp in self.sections.first(where: { $0.id == id })?.lamps ?? [] { self.lamps[lamp.id]?.isOn = false }
+            }
+            self.clearRoomTimer(id)
+        }
+    }
+
+    private func restoreRoomTimers() {
+        for (room, pending) in prefs.pendingRoomTimers {
+            guard pending.fireDate > Date() else { prefs.pendingRoomTimers[room] = nil; continue }
+            let timer = RoomTimer(fireDate: pending.fireDate, ids: pending.ids)
+            roomTimers[room] = timer
+            armRoomTimer(room, fireDate: pending.fireDate)
+            Task {
+                // As for All off: only a definite "doesn't exist" for every part clears it.
+                guard let client else { return }
+                for id in pending.ids where (try? await client.scheduleExists(id: id)) != false { return }
+                if roomTimers[room]?.token == timer.token { clearRoomTimer(room) }
+            }
         }
     }
 
@@ -1235,10 +1416,11 @@ final class AppModel {
     func forgetBridge() {
         // The key still works now: remove a pending timer from the bridge before forgetting it.
         // Detach the client first so the teardown below doesn't close it under the request.
-        if let pending = prefs.pendingTimer, let old = client {
+        let pending = (prefs.pendingTimer?.ids ?? []) + prefs.pendingRoomTimers.values.flatMap(\.ids)
+        if !pending.isEmpty, let old = client {
             client = nil
             Task {
-                for id in pending.ids { try? await old.cancelSchedule(id: id) }
+                for id in pending { try? await old.cancelSchedule(id: id) }
                 old.invalidate()
             }
         }
@@ -1256,6 +1438,9 @@ final class AppModel {
     @ObservationIgnored var testProtocolClasses: [AnyClass]?
     /// Tests over the plain-HTTP fake bridge can't present a certificate; real use always checks.
     @ObservationIgnored var requireGenuineBridge = true
+
+    /// Restores saved room timers, as a launch does.
+    func restoreRoomTimersForTesting() { restoreRoomTimers() }
 
     /// Connects to a given client without discovery, Keychain or the event loop
     /// (self-test and the live `--e2e` test).

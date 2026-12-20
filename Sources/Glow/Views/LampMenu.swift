@@ -46,6 +46,26 @@ enum LampMenu {
         menu.addItem(ClosureMenuItem("Hide from Glow", action: onHide))
         return menu
     }
+
+    /// The same menu for the Risograph design.
+    static func printed(
+        lamp: Lamp,
+        model: AppModel? = nil,
+        onColor: @escaping (ColorPalette.Swatch) -> Void,
+        onWhite: @escaping (ColorPalette.White) -> Void,
+        onRename: @escaping () -> Void,
+        onHide: @escaping () -> Void
+    ) -> [MenuEntry] {
+        let top: MenuEntry = lamp.capability == .single
+            ? .note(singleColorNote)
+            : .content(AnyView(
+                ColorMenuSection(lamp: lamp, model: model, onColor: onColor, onWhite: onWhite, isDark: false, riso: true)
+                    .disabled(!lamp.isReachable)
+                    .opacity(lamp.isReachable ? 1 : 0.45)))
+        return [top, .separator,
+                .button("Rename in Glow…", action: onRename),
+                .button("Hide from Glow", action: onHide)]
+    }
 }
 
 /// NSMenuItem that runs a Swift closure.
@@ -63,10 +83,37 @@ final class ClosureMenuItem: NSMenuItem {
     @objc private func run() { handler() }
 }
 
+extension NSMenu {
+    convenience init(_ entries: [MenuEntry]) {
+        self.init()
+        autoenablesItems = false
+        for entry in entries {
+            switch entry {
+            case .button(let title, let enabled, let action):
+                let item = ClosureMenuItem(title, action: { MainActor.assumeIsolated { action() } })
+                item.isEnabled = enabled
+                addItem(item)
+            case .note(let text):
+                let item = NSMenuItem(title: text, action: nil, keyEquivalent: "")
+                item.isEnabled = false
+                addItem(item)
+            case .separator: addItem(.separator())
+            case .content: break                 // only the printed lamp menu has this
+            }
+        }
+    }
+}
+
 /// Lets keyboard / VoiceOver users open a tile's menu without a mouse.
 @MainActor
 final class MenuAnchor {
     weak var view: NSView?
+
+    /// The middle of the view, in screen coordinates.
+    var screenPoint: NSPoint? {
+        guard let view, let window = view.window else { return nil }
+        return window.convertPoint(toScreen: view.convert(NSPoint(x: view.bounds.midX, y: view.bounds.midY), to: nil))
+    }
 
     func popUp(_ menu: NSMenu) {
         guard let view else { return }
@@ -78,23 +125,30 @@ final class MenuAnchor {
 /// other click and drag pass through to the view underneath.
 struct RightClickCatcher: NSViewRepresentable {
     var anchor: MenuAnchor?
+    var name = ""                 // what it belongs to, for tests
     let action: (NSEvent, NSView) -> Void
 
     func makeNSView(context: Context) -> CatcherView {
         let view = CatcherView()
         view.action = action
+        view.name = name
         anchor?.view = view
         return view
     }
 
     func updateNSView(_ view: CatcherView, context: Context) {
         view.action = action
+        view.name = name
     }
 
     final class CatcherView: NSView {
         var action: ((NSEvent, NSView) -> Void)?
+        var name = ""
+        /// Tests ask where a right-click would land without a real event.
+        static var pretendRightClick = false
 
         override func hitTest(_ point: NSPoint) -> NSView? {
+            if Self.pretendRightClick { return super.hitTest(point) }
             guard let event = NSApp.currentEvent else { return nil }
             let isSecondary = event.type == .rightMouseDown || event.type == .rightMouseUp
                 || (event.type == .leftMouseDown && event.modifierFlags.contains(.control))

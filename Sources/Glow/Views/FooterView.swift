@@ -4,6 +4,7 @@ import SwiftUI
 struct FooterView: View {
     /// Screenshots for the README/website show the normal "connected" status instead of "Demo mode".
     nonisolated(unsafe) static var screenshotMode = false
+    nonisolated(unsafe) static var previewUpdateDot = false
     @Environment(AppModel.self) private var model
     @State private var launchAtLogin = LaunchAtLogin.isEnabled
 
@@ -20,17 +21,22 @@ struct FooterView: View {
             Circle()
                 .fill(statusColor)
                 .frame(width: 7, height: 7)
-                .shadow(color: statusColor, radius: 3)
+                .shadow(color: isRiso ? .clear : statusColor, radius: 3)
             VStack(alignment: .leading, spacing: 1) {
                 Text(model.notice ?? statusText)
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(.secondary)
+                    .font(isRiso ? Riso.medium(12) : .system(size: 11.5))
+                    .foregroundStyle(isRiso ? AnyShapeStyle(Riso.blue) : AnyShapeStyle(.secondary))
                     .lineLimit(2)
                 if model.notice == nil, let offlineDetail {
                     Text(offlineDetail)
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(.tertiary)
+                        .font(isRiso ? Riso.medium(11) : .system(size: 10.5))
+                        .foregroundStyle(isRiso ? AnyShapeStyle(Riso.blue.opacity(0.85)) : AnyShapeStyle(.tertiary))
                         .lineLimit(1)
+                }
+                if model.isBlockedByLocalNetworkPrivacy {
+                    Button("Open Local Network Settings…") { AppModel.openLocalNetworkSettings() }
+                        .buttonStyle(.link)
+                        .font(isRiso ? Riso.bold(11) : .system(size: 11))
                 }
             }
             .help([model.notice ?? statusText, model.notice == nil ? offlineDetail : nil].compactMap { $0 }.joined(separator: "\n"))
@@ -45,12 +51,15 @@ struct FooterView: View {
                 .help("Try again")
                 .accessibilityLabel("Refresh")
             }
-            settingsMenu
+            settingsButton
         }
     }
 
+    private var isRiso: Bool { model.design == .risograph }
+
     private var statusColor: Color {
-        switch model.connection {
+        if isRiso, model.connection == .live { return Riso.blue }
+        return switch model.connection {
         case .live: .green
         case .connecting: .yellow
         case .offline: .red
@@ -90,42 +99,31 @@ struct FooterView: View {
         }
     }
 
-    private var settingsMenu: some View {
-        Menu {
-            Button("Lamps & Rooms…") { model.openSettings(.arrange) }
-            Button("Settings…") { model.openSettings(.general) }
-                .keyboardShortcut(",")
-            if let release = Updater.shared.available {
-                if Updater.shared.offersInstall {
-                    Button("Update to Glow \(release.version)…") {
-                        model.openSettings(.general)
-                        Task { await Updater.shared.install() }
-                    }
-                    .disabled(Updater.shared.isWorking)
-                } else {
-                    Button("Download Glow \(release.version)…") { Updater.shared.download() }
-                }
-            }
-            if model.hiddenCount > 0 {
-                Button("Show Hidden (\(model.hiddenCount))") { model.unhideAll() }
-            }
-            if model.isBlockedByLocalNetworkPrivacy {
-                Button("Open Local Network Settings…") { AppModel.openLocalNetworkSettings() }
-            }
-            Divider()
-            Button("About Glow") { model.openSettings(.about) }
-            Button("Forget Hue Bridge…") { model.page = .confirmForget }
-            Divider()
-            Button("Quit Glow") { NSApplication.shared.terminate(nil) }
-                .keyboardShortcut("q")
-        } label: {
+    /// Opens Settings. A dot shows when a newer Glow is out.
+    private var settingsButton: some View {
+        let update = Updater.shared.available
+        return Button { model.openSettings(.general) } label: {
             Image(systemName: "gearshape.fill")
                 .font(.system(size: 13))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(isRiso ? AnyShapeStyle(Riso.blue) : AnyShapeStyle(.secondary))
+                .overlay(alignment: .topTrailing) {
+                    if update != nil || Self.previewUpdateDot {
+                        Circle().fill(isRiso ? Riso.pink : .orange).frame(width: 7, height: 7).offset(x: 3, y: -2)
+                    }
+                }
+                .padding(4)
+                .contentShape(Rectangle())
         }
-        .accessibilityLabel("Settings")
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
-        .fixedSize()
+        .buttonStyle(.plain)
+        .keyboardShortcut(",")
+        .help(update.map { "Settings: Glow \($0.version) is available" } ?? "Settings")
+        .accessibilityLabel(update.map { "Settings, Glow \($0.version) is available" } ?? "Settings")
+        .background {
+            Button("") { NSApplication.shared.terminate(nil) }
+                .keyboardShortcut("q")
+                .buttonStyle(.plain)
+                .opacity(0)
+                .accessibilityHidden(true)
+        }
     }
 }

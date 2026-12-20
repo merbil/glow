@@ -12,12 +12,11 @@ enum TutorialFrames {
     @Observable
     @MainActor
     final class Stage {
-        enum Menu { case none, color(lampID: String), allOff }
+        enum Menu { case none, color(lampID: String) }
         var cursor = CGPoint(x: 0, y: 0)
         var menu = Menu.none
         var menuOrigin = CGPoint.zero            // top-left of the menu, canvas coordinates
         var hoverDot: Int?                       // index into ColorPalette.colors
-        var hoverRow: Int?                       // row index in the All off menu
         var rippleCenter = CGPoint.zero
         var rippleProgress: Double?              // 0...1 while a click ripple plays
     }
@@ -32,7 +31,7 @@ enum TutorialFrames {
     static let roomHeaderHeight: CGFloat = 15.5
     static let roomHeaderGap: CGFloat = 7
     static let sectionGap: CGFloat = 14
-    /// Center of the "All off" pill, popover coordinates.
+    /// On the "All off in 5 min" button, popover coordinates.
     static let allOffCenter = CGPoint(x: Metrics.popoverWidth - 18 - 41, y: 16 + 17)
 
     static func tileFrame(of id: String, in model: AppModel) -> CGRect {
@@ -75,11 +74,10 @@ enum TutorialFrames {
     private struct MenuRow: View {
         let title: String
         var highlighted = false
-        var secondary = false
         var body: some View {
             Text(title)
-                .font(secondary ? .system(size: 11, weight: .semibold) : .system(size: 13))
-                .foregroundStyle(secondary ? Color(white: 0.62) : highlighted ? Color.white : Color(white: 0.93))
+                .font(.system(size: 13))
+                .foregroundStyle(highlighted ? Color.white : Color(white: 0.93))
                 .padding(.horizontal, 14)
                 .frame(maxWidth: .infinity, minHeight: TutorialFrames.rowHeight, alignment: .leading)
                 .background(RoundedRectangle(cornerRadius: 5, style: .continuous)
@@ -115,33 +113,10 @@ enum TutorialFrames {
         }
     }
 
-    private struct AllOffMenu: View {
-        let hoverRow: Int?
-        var body: some View {
-            MenuPanel {
-                MenuRow(title: "Turn all lights off…", secondary: true)
-                MenuRow(title: "Now", highlighted: hoverRow == 0)
-                MenuSeparator()
-                MenuRow(title: "In 5 minutes", highlighted: hoverRow == 1)
-                MenuRow(title: "In 15 minutes", highlighted: hoverRow == 2)
-                MenuRow(title: "In 30 minutes", highlighted: hoverRow == 3)
-                MenuRow(title: "In 1 hour", highlighted: hoverRow == 4)
-            }
-            .frame(width: 176, alignment: .leading)
-        }
-    }
-
     /// Center of color dot `index` inside the color menu (menu coordinates).
     static func dotCenter(_ index: Int) -> CGPoint {
         let col = index % 8, row = index / 8
         return CGPoint(x: 14 + CGFloat(col) * 27 + 9, y: menuVPad + 8 + CGFloat(row) * 27 + 9)
-    }
-
-    /// Center of row `index` (0 = Now, 1 = In 5 minutes, ...) in the All off menu (menu coordinates).
-    static func allOffRowCenter(_ index: Int) -> CGPoint {
-        let y: CGFloat = menuVPad + rowHeight                     // after the title row
-        let rowY = index == 0 ? y + rowHeight / 2 : y + rowHeight + 11 + CGFloat(index - 1) * rowHeight + rowHeight / 2
-        return CGPoint(x: 60, y: rowY)
     }
 
     // MARK: Canvas
@@ -174,9 +149,6 @@ enum TutorialFrames {
                         ColorMenu(model: model, lamp: lamp, hoverDot: stage.hoverDot)
                             .offset(x: stage.menuOrigin.x, y: stage.menuOrigin.y)
                     }
-                case .allOff:
-                    AllOffMenu(hoverRow: stage.hoverRow)
-                        .offset(x: stage.menuOrigin.x, y: stage.menuOrigin.y)
                 }
 
                 if let p = stage.rippleProgress {
@@ -392,21 +364,7 @@ enum TutorialFrames {
             d.move(to: c, seconds: 1.0)
             d.hold(0.25)
             d.click(atFrame: {
-                stage.menu = .allOff
-                stage.menuOrigin = CGPoint(x: c.x - 41 - 2, y: c.y + 14 + 6)
-            })
-            d.hold(0.6)
-            let rowPt = allOffRowCenter(1)
-            let target = CGPoint(x: stage.menuOrigin.x + rowPt.x, y: stage.menuOrigin.y + rowPt.y)
-            d.move(to: target, seconds: 0.7) { e in
-                stage.hoverRow = e > 0.9 ? 1 : (e > 0.6 ? 0 : nil)
-            }
-            stage.hoverRow = 1
-            d.hold(0.3)
-            d.click(atFrame: {
-                model.scheduleAllOff(minutes: 5)
-                stage.menu = .none
-                stage.hoverRow = nil
+                model.toggleAllOff()
                 // Rendering is slower than real time, so restart the demo timer before each frame
                 // and let it tick once: the pill always reads "Off in 4:59".
                 d.beforeCapture = {

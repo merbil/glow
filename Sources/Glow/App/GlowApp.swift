@@ -170,6 +170,9 @@ struct GlowApp: App {
     init() {
         Preferences.migrateFromOldBundleID()
         let model = AppModel(demo: CommandLine.arguments.contains("--demo"))
+        #if DEBUG
+        if model.isDemo, CommandLine.arguments.contains("--riso") { model.setDesign(.risograph) }
+        #endif
         model.start()
         AppDelegate.model = model
         _model = State(initialValue: model)
@@ -180,13 +183,7 @@ struct GlowApp: App {
             PopoverView()
                 .environment(model)
         } label: {
-            if model.retriesStopped {
-                Image(nsImage: MenuBarIcon.withAlertDot(filled: model.anyOn))
-                    .accessibilityLabel("Glow, can't reach the Hue Bridge")
-            } else {
-                Image(systemName: model.anyOn ? "lightbulb.fill" : "lightbulb")
-                    .accessibilityLabel("Glow")
-            }
+            MenuBarLabel(model: model)
         }
         .menuBarExtraStyle(.window)
 
@@ -196,6 +193,38 @@ struct GlowApp: App {
         }
         .windowResizability(.contentSize)
         .defaultPosition(.center)
+    }
+}
+
+@MainActor
+private struct MenuBarLabel: View {
+    let model: AppModel
+    #if DEBUG
+    @Environment(\.openWindow) private var openWindow
+    #endif
+
+    var body: some View {
+        Group {
+            if model.retriesStopped {
+                Image(nsImage: MenuBarIcon.withAlertDot(filled: model.anyOn))
+                    .accessibilityLabel("Glow, can't reach the Hue Bridge")
+            } else {
+                Image(systemName: model.anyOn ? "lightbulb.fill" : "lightbulb")
+                    .accessibilityLabel("Glow")
+            }
+        }
+        #if DEBUG
+        // `--demo --open-settings`: the real Settings window, for checking its title bar.
+        .onAppear {
+            guard model.isDemo, CommandLine.arguments.contains("--open-settings") else { return }
+            openWindow(id: "settings")
+            // `--switch-design`: change the design while the window is open.
+            guard CommandLine.arguments.contains("--switch-design") else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                model.setDesign(model.design == .risograph ? .standard : .risograph)
+            }
+        }
+        #endif
     }
 }
 
@@ -227,7 +256,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 case "settings": AppDelegate.model?.openSettings(.general); return
                 case "arrange": AppDelegate.model?.openSettings(.arrange); return
                 case "about": AppDelegate.model?.openSettings(.about); return
-                case "forget": AppDelegate.model?.page = .confirmForget
                 default: AppDelegate.model?.page = .lights
                 }
                 AppDelegate.togglePopover(open: true)

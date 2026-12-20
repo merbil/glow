@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 @MainActor
@@ -30,7 +31,11 @@ struct LightsView: View {
             .frame(height: min(max(contentHeight, 1), Metrics.maxListHeight))
             .onPreferenceChange(HeightKey.self) { contentHeight = $0 }
 
-            Divider().padding(.horizontal, 14)
+            if isRiso {
+                Riso.DashedRule().padding(.horizontal, 18)
+            } else {
+                Divider().padding(.horizontal, 14)
+            }
             FooterView()
                 .padding(.horizontal, 18)
                 .padding(.vertical, 10)
@@ -40,19 +45,26 @@ struct LightsView: View {
     private var header: some View {
         HStack(alignment: .center) {
             VStack(alignment: .leading, spacing: 1) {
-                Text("Lights")
-                    .font(.system(size: 15, weight: .semibold))
+                if isRiso {
+                    Riso.Title(text: "Lights")
+                } else {
+                    Text("Lights")
+                        .font(.system(size: 15, weight: .semibold))
+                }
                 Text(summary)
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(.secondary)
+                    .font(isRiso ? Riso.medium(12) : .system(size: 11.5))
+                    .foregroundStyle(isRiso ? AnyShapeStyle(Riso.blue) : AnyShapeStyle(.secondary))
                     .contentTransition(.numericText())
             }
             Spacer()
             AllOffControl()
                 .disabled(isOffline)
+                .compositingGroup()          // fade the button as one piece, not layer by layer
                 .opacity(isOffline ? 0.5 : 1)
         }
     }
+
+    private var isRiso: Bool { model.design == .risograph }
 
     private var isOffline: Bool {
         if case .offline = model.connection { return true }
@@ -81,6 +93,7 @@ struct LightsView: View {
                                     lamp: lamp,
                                     name: model.displayName(lamp),
                                     model: model,
+                                    design: model.design,
                                     onToggle: { model.toggle(lamp) },
                                     onBrightness: { model.setBrightness(lamp, to: $0) },
                                     onColor: { model.setColor(lamp, $0) },
@@ -91,6 +104,8 @@ struct LightsView: View {
                             }
                         }
                     }
+                    // The empty space of a room too, out to the window's edges; tiles have their own menu on top.
+                    .background(RoomMenu.catcher(section, model: model).padding(.horizontal, -14).padding(.vertical, -7))
                 }
             }
             .padding(.bottom, 10)
@@ -98,27 +113,29 @@ struct LightsView: View {
     }
 }
 
-/// Room title with an on/off switch for the whole room. Right-click to hide the room.
+/// Room title with an on/off switch for the whole room.
 @MainActor
 private struct RoomHeader: View {
     @Environment(AppModel.self) private var model
     let section: LampSection
 
     private var reachable: Bool { section.anyReachable }
+    private var isRiso: Bool { model.design == .risograph }
 
     var body: some View {
         HStack(spacing: 6) {
             Text(section.title.uppercased())
-                .font(.system(size: 11, weight: .semibold))
-                .tracking(0.6)
-                .foregroundStyle(.secondary)
+                .font(isRiso ? Riso.bold(11) : .system(size: 11, weight: .semibold))
+                .tracking(isRiso ? 2 : 0.6)
+                .foregroundStyle(isRiso ? AnyShapeStyle(Riso.blue) : AnyShapeStyle(.secondary))
                 .lineLimit(1)
             Spacer(minLength: 8)
+            if let timer = model.roomTimers[section.id] { countdown(timer) }
             Toggle("", isOn: Binding(
                 get: { section.anyOn },
                 set: { model.setRoom(section, on: $0) }
             ))
-            .toggleStyle(.switch)
+            .toggleStyle(RoomSwitchStyle(riso: isRiso))
             .controlSize(.mini)
             .labelsHidden()
             .disabled(!reachable)
@@ -128,10 +145,58 @@ private struct RoomHeader: View {
         .padding(.leading, 4)
         .padding(.trailing, 2)
         .contentShape(Rectangle())
-        .contextMenu {
-            Button("Hide \(section.title) from Glow") { withAnimation { model.setRoomHidden(section.id, true) } }
-            Button("Lamps & Rooms…") { model.openSettings(.arrange) }
+        .overlay(RoomMenu.catcher(section, model: model))
+        .accessibilityAction(named: RoomMenu.timerTitle(section, model: model)) { model.toggleRoomTimer(section) }
+        .accessibilityAction(named: "Hide \(section.title) from Glow") { model.setRoomHidden(section.id, true) }
+    }
+
+    /// Only there while the room's timer runs.
+    private func countdown(_ timer: AppModel.RoomTimer) -> some View {
+        Group {
+            if let fireDate = timer.fireDate {
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    Text("Off in \(AllOffControl.format(fireDate.timeIntervalSince(context.date)))")
+                }
+            } else {
+                Text("Starting…")
+            }
         }
+        .font(isRiso ? Riso.bold(11) : .system(size: 11, weight: .semibold).monospacedDigit())
+        .foregroundStyle(isRiso ? Riso.blue : AllOffControl.countdownText)
+        .padding(.trailing, 2)
+    }
+}
+
+/// The room's right-click menu, native or printed.
+@MainActor
+enum RoomMenu {
+    static func entries(_ section: LampSection, model: AppModel) -> [MenuEntry] {
+        [
+            .button(timerTitle(section, model: model), enabled: model.roomTimers[section.id] != nil || section.anyOn,
+                    action: { model.toggleRoomTimer(section) }),
+            .separator,
+            .button("Hide \(section.title) from Glow", action: { withAnimation { model.setRoomHidden(section.id, true) } }),
+            .button("Lamps & Rooms…", action: { model.openSettings(.arrange) }),
+        ]
+    }
+
+    static func timerTitle(_ section: LampSection, model: AppModel) -> String {
+        model.roomTimers[section.id] != nil
+            ? "Stop the timer for \(section.title)"
+            : "Turn off \(section.title) in \(AllOffDelay.short(model.roomTimerMinutes))"
+    }
+
+    static func catcher(_ section: LampSection, model: AppModel) -> some View {
+        RightClickCatcher(name: "room " + section.id) { event, view in
+            guard let window = view.window else { return }
+            let entries = entries(section, model: model)
+            if model.design == .risograph {
+                PrintedMenu.show(entries, at: window.convertPoint(toScreen: event.locationInWindow), from: window)
+            } else {
+                NSMenu.popUpContextMenu(NSMenu(entries), with: event, for: view)
+            }
+        }
+        .accessibilityHidden(true)
     }
 }
 

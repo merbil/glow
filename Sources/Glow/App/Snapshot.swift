@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 /// Renders the UI with demo data to PNGs, for checking the design without a bridge:
-///   Glow --snapshot out.png [--light] [--timer]
+///   Glow --snapshot out.png [--light] [--riso] [--timer]
 ///   Glow --menu-shot out.png <Corner|Floor|Ceiling>   (real right-click menu, captured on screen)
 @MainActor
 enum Snapshot {
@@ -13,11 +13,13 @@ enum Snapshot {
         app.setActivationPolicy(.prohibited)
 
         let model = AppModel(demo: true)
+        if args.contains("--riso") { model.setDesign(.risograph) }
+        if args.contains("--room-timer"), let room = model.sections.first(where: { $0.id == "living" }) { model.toggleRoomTimer(room) }
+        FooterView.previewUpdateDot = args.contains("--update-dot")
         if args.contains("--timer") { model.scheduleAllOff(minutes: 5) }
         if args.contains("--dark-colors") { applyDarkColors(model) }
         if let i = args.firstIndex(of: "--page"), i + 1 < args.count {
             switch args[i + 1] {
-            case "forget": model.page = .confirmForget
             case "rename": model.page = .rename("5")
             default: break
             }
@@ -53,10 +55,14 @@ enum Snapshot {
             model.setRoomHidden("bedroom", true)
             model.setLampHidden(model.lamps["7"]!, true)
         }
+        let printed = args.firstIndex(of: "--printed-menu").flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil }
         let root = Group {
             if settingsTab != nil { SettingsView() } else { PopoverView() }
         }
             .environment(model)
+            .overlay(alignment: .topLeading) {
+                if let printed { printedMenu(printed, model).offset(x: 60, y: 235) }
+            }
             .background(.regularMaterial)
             .environment(\.colorScheme, light ? .light : .dark)
 
@@ -83,6 +89,20 @@ enum Snapshot {
         host.cacheDisplay(in: rect, to: rep)
         try? rep.representation(using: .png, properties: [:])?.write(to: url)
         print("Wrote \(url.path) (\(Int(rect.width))×\(Int(rect.height)))")
+    }
+
+    /// `--printed-menu <lamp id>|room`: the Risograph menu drawn over the popover.
+    private static func printedMenu(_ name: String, _ model: AppModel) -> some View {
+        let state: PrintedMenuState
+        if let lamp = model.lamps[name] {
+            state = PrintedMenuState(entries: LampMenu.printed(lamp: lamp, model: model, onColor: { _ in }, onWhite: { _ in },
+                                                               onRename: {}, onHide: {}))
+        } else {
+            state = PrintedMenuState(entries:
+                [.button("Turn off Office in 5 min", action: {}), .separator, .button("Hide Office from Glow", action: {}), .button("Lamps & Rooms…", action: {})])
+        }
+        state.move(1)
+        return PrintedMenuView(state: state)
     }
 
     // MARK: Real right-click menu

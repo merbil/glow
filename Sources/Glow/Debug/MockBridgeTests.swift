@@ -720,6 +720,52 @@ enum MockBridgeTests {
         expect(model4.timerFireDate == nil && hiddenPrefs.pendingTimer == nil, "no countdown for a timer that failed")
         model4.unhideAll()
 
+        // Room timer: the room's group only, remembered across a restart, removed when stopped.
+        await settle(); MockBridge.reset(); serveHome()
+        MockBridge.on("POST /api/KEY/schedules", 200, #"[{"success":{"id":"41"}}]"#)
+        MockBridge.on("DELETE /api/KEY/schedules/41", 200, #"[{"success":"/schedules/41 deleted"}]"#)
+        MockBridge.on("GET /api/KEY/schedules/41", 200, #"{"name":"Glow all off"}"#)
+        func targets() -> [String] {
+            MockBridge.calls("POST", "/api/KEY/schedules").compactMap { ($0.body?["command"] as? [String: Any])?["address"] as? String }
+        }
+        func room() -> LampSection { model4.sections.first { $0.groupedLightID == "gr1" }! }
+        let roomID = room().id
+        model4.toggleRoomTimer(room())
+        expect(model4.roomTimers[roomID] != nil && model4.roomTimers[roomID]?.fireDate == nil, "room timer is starting")
+        await settle()
+        expect(targets() == ["/api/KEY/groups/1/action"], "room timer targets only its room: \(targets())")
+        expect(model4.roomTimers[roomID]?.fireDate != nil && model4.timerFireDate == nil, "the room counts down, All off doesn't")
+        expect(hiddenPrefs.pendingRoomTimers[roomID]?.ids == ["41"], "room timer is remembered")
+
+        let relaunched = AppModel(demo: false, preferences: hiddenPrefs, keyStore: .selfTest)
+        relaunched.useForTesting(makeClient())
+        relaunched.restoreRoomTimersForTesting()
+        await settle()
+        expect(relaunched.roomTimers[roomID]?.ids == ["41"], "room timer is back after a restart")
+
+        model4.toggleRoomTimer(room())
+        await settle()
+        expect(!MockBridge.calls("DELETE", "/api/KEY/schedules/41").isEmpty && model4.roomTimers.isEmpty
+               && hiddenPrefs.pendingRoomTimers.isEmpty, "stopping it removes the bridge's schedule")
+
+        // Two quick clicks: the second stops the timer that's still being created.
+        MockBridge.reset(); serveHome()
+        MockBridge.on("POST /api/KEY/schedules", 200, #"[{"success":{"id":"41"}}]"#)
+        MockBridge.on("DELETE /api/KEY/schedules/41", 200, #"[{"success":"/schedules/41 deleted"}]"#)
+        model4.toggleRoomTimer(room()); model4.toggleRoomTimer(room())
+        await settle()
+        expect(model4.roomTimers.isEmpty && !MockBridge.calls("DELETE", "/api/KEY/schedules/41").isEmpty, "no room timer left behind")
+
+        // A hidden lamp in the room is left alone, and a failure shows no countdown.
+        model4.hide(model4.lamps["a1"]!)
+        MockBridge.reset(); serveHome()
+        MockBridge.on("POST /api/KEY/schedules", 500, "{}")
+        model4.toggleRoomTimer(room())
+        await settle()
+        expect(targets() == ["/api/KEY/lights/1/state"], "room timer skips the hidden lamp: \(targets())")
+        expect(model4.roomTimers.isEmpty && model4.notice != nil, "failed room timer: a notice, no countdown")
+        model4.unhideAll()
+
         MockBridge.on("PUT /clip/v2/resource/light/a1", 400, #"{"errors":[{"description":"invalid"}]}"#)
         model2.toggle(model2.lamps["a1"]!)
         await settle()
@@ -735,6 +781,22 @@ enum MockBridgeTests {
         await settle()
         expect(model2.timerFireDate == nil, "cancelled-while-creating timer doesn't come back")
         expect(!MockBridge.calls("DELETE", "/api/KEY/schedules/9").isEmpty, "orphan timer removed from the bridge")
+
+        // The same with two quick clicks on the button: the second one stops, it doesn't start another.
+        await settle(); MockBridge.reset(); serveHome()
+        MockBridge.on("POST /api/KEY/schedules", 200, #"[{"success":{"id":"9"}}]"#)
+        MockBridge.on("DELETE /api/KEY/schedules/9", 200, #"[{"success":"/schedules/9 deleted"}]"#)
+        model2.toggleAllOff()
+        expect(model2.timerIsStarting, "button reacts before the bridge answers")
+        model2.toggleAllOff()
+        await settle()
+        expect(model2.timerFireDate == nil && !model2.timerIsStarting, "second quick click stops the timer")
+        model2.toggleAllOff()
+        await settle()
+        expect(model2.timerFireDate != nil && !model2.timerIsStarting, "a third click starts it again")
+        model2.toggleAllOff()
+        await settle()
+        expect(model2.timerFireDate == nil, "and a fourth stops it")
 
         // Revoked key → back to onboarding, state cleared, and only the test Keychain is touched.
         KeyStore.selfTest.set("TESTKEY", for: "appKey")

@@ -80,6 +80,18 @@ struct Preferences {
         nonmutating set { defaults.set(newValue, forKey: "appearance") }
     }
 
+    /// "standard" or "risograph".
+    var design: String {
+        get { defaults.string(forKey: "design") ?? "standard" }
+        nonmutating set { defaults.set(newValue, forKey: "design") }
+    }
+
+    /// Minutes until the All off button switches the lamps off; 0 is right away.
+    var allOffMinutes: Int {
+        get { (defaults.object(forKey: "allOffMinutes") as? Int).flatMap { AllOffDelay.options.contains($0) ? $0 : nil } ?? AllOffDelay.standard }
+        nonmutating set { defaults.set(newValue, forKey: "allOffMinutes") }
+    }
+
     /// The last version the user has seen, to show "What's new" after an update.
     var lastSeenVersion: String? {
         get { defaults.string(forKey: "lastSeenVersion") }
@@ -96,11 +108,10 @@ struct Preferences {
     /// some lamps are hidden (a schedule runs a single command), so it can hold several ids.
     var pendingTimer: (ids: [String], fireDate: Date)? {
         get {
-            // The ids go into bridge URLs: digits only.
             guard let raw = defaults.string(forKey: "timerID"),
                   let date = defaults.object(forKey: "timerFireDate") as? Date else { return nil }
             let ids = raw.split(separator: ",", omittingEmptySubsequences: false).map(String.init)
-            guard !ids.isEmpty, ids.allSatisfy({ !$0.isEmpty && $0.utf8.allSatisfy { $0 >= 48 && $0 <= 57 } }) else { return nil }
+            guard !ids.isEmpty, ids.allSatisfy(Self.isScheduleID) else { return nil }
             return (ids, date)
         }
         nonmutating set {
@@ -109,8 +120,27 @@ struct Preferences {
         }
     }
 
+    /// Pending room timers: room id → its bridge schedules and when they fire.
+    var pendingRoomTimers: [String: (ids: [String], fireDate: Date)] {
+        get {
+            var timers: [String: (ids: [String], fireDate: Date)] = [:]
+            for (room, value) in defaults.dictionary(forKey: "roomTimers") ?? [:] {
+                guard let entry = value as? [String: Any], let date = entry["fireDate"] as? Date,
+                      let ids = entry["ids"] as? [String], !ids.isEmpty, ids.allSatisfy(Self.isScheduleID) else { continue }
+                timers[room] = (ids, date)
+            }
+            return timers
+        }
+        nonmutating set {
+            defaults.set(newValue.mapValues { ["ids": $0.ids, "fireDate": $0.fireDate] as [String: Any] }, forKey: "roomTimers")
+        }
+    }
+
+    /// The ids go into bridge URLs: digits only.
+    private static func isScheduleID(_ id: String) -> Bool { !id.isEmpty && id.utf8.allSatisfy { $0 >= 48 && $0 <= 57 } }
+
     func forgetBridge() {
-        for key in ["bridgeHost", "bridgeID", "certificateFingerprint", "timerID", "timerFireDate", "lastBridgeContact"] {
+        for key in ["bridgeHost", "bridgeID", "certificateFingerprint", "timerID", "timerFireDate", "roomTimers", "lastBridgeContact"] {
             defaults.removeObject(forKey: key)
         }
     }

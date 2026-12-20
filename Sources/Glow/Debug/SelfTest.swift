@@ -1,6 +1,7 @@
 #if DEBUG
 import AppKit
 import Foundation
+import SwiftUI
 
 /// Lightweight test runner (XCTest isn't available without Xcode).
 ///   swift build && .build/debug/Glow --selftest
@@ -236,6 +237,37 @@ enum SelfTest {
         model.cancelTimer()
         check(model.timerFireDate == nil, "timer cancelled")
 
+        // The All off button: first click starts, second stops, third starts from the full time again.
+        check(model.allOffMinutes == 5, "All off waits 5 minutes unless changed")
+        model.toggleAllOff()
+        check(abs((model.timerFireDate?.timeIntervalSinceNow ?? 0) - 300) < 2, "first click starts 5 minutes")
+        model.toggleAllOff()
+        check(model.timerFireDate == nil && model.onCount > 0, "second click stops, lamps stay on")
+        model.setAllOffMinutes(30)
+        model.toggleAllOff()
+        check(abs((model.timerFireDate?.timeIntervalSinceNow ?? 0) - 1800) < 2, "the minutes from Settings are used")
+        model.setAllOffMinutes(7)
+        check(model.allOffMinutes == 30, "unknown delays are ignored")
+        model.cancelTimer()
+        // Room timers: one per room, next to the All off timer, same minutes.
+        let rooms = AppModel(demo: true)
+        let living = rooms.sections.first { $0.id == "living" }!, office = rooms.sections.first { $0.id == "office" }!
+        rooms.toggleRoomTimer(living); rooms.toggleRoomTimer(office); rooms.toggleAllOff()
+        check(rooms.roomTimers.count == 2 && rooms.timerFireDate != nil, "room timers run side by side with All off")
+        check(abs((rooms.roomTimers["living"]?.fireDate?.timeIntervalSinceNow ?? 0) - 300) < 2, "a room uses the minutes from Settings")
+        rooms.toggleRoomTimer(living)
+        check(rooms.roomTimers.keys.sorted() == ["office"] && rooms.timerFireDate != nil, "stopping one room leaves the other timers")
+        rooms.setRoomHidden("office", true)
+        check(rooms.roomTimers.isEmpty, "hiding a room stops its timer")
+        rooms.setRoomHidden("office", false); rooms.toggleRoomTimer(office); rooms.allOffNow()
+        check(rooms.roomTimers.isEmpty, "All off right away clears room timers")
+
+        let instant = AppModel(demo: true)
+        instant.setAllOffMinutes(0)
+        check(instant.roomTimerMinutes == 5, "a room waits 5 minutes when All off is right away")
+        instant.toggleAllOff()
+        check(instant.timerFireDate == nil && instant.onCount == 0, "Right away switches off without a timer")
+
         // All off leaves hidden lamps as they are.
         model.hide(model.lamps["1"]!)
         model.setRoomHidden("office", true)
@@ -272,6 +304,128 @@ enum SelfTest {
 
         let height = color.items[0].view?.frame.height ?? 0
         check(height > 60 && height < 160, "color section has a sensible height: \(height)")
+        printedMenuTests()
+        rightClickTests()
+        scrollBarTests()
+    }
+
+    private static func scrollBarTests() {
+        let top = RisoScrollBar(visible: 500, total: 1000, offset: 0, track: 400)
+        check(top.isNeeded && top.thumb == 200 && top.thumbTop == 0, "half the content fits: half a thumb, at the top")
+        let end = RisoScrollBar(visible: 500, total: 1000, offset: 500, track: 400)
+        check(end.thumbTop == 200, "scrolled to the end: the thumb is at the bottom")
+        check(top.offset(forThumbTop: 100) == 250 && top.offset(forThumbTop: 999) == 500 && top.offset(forThumbTop: -9) == 0,
+              "dragging maps back to offsets and stops at both ends")
+        check(!RisoScrollBar(visible: 500, total: 480, offset: 0, track: 400).isNeeded, "no scrollbar when everything fits")
+
+        let handle = ScrollHandle()
+        let host = NSHostingView(rootView: RisoScroll(handle: handle) { Color.red.frame(width: 100, height: 900) }.frame(width: 120, height: 300))
+        host.frame = NSRect(x: 0, y: 0, width: 120, height: 300)
+        let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        check(handle.scrollView?.documentVisibleRect.minY == 0, "the content starts at the top")
+        handle.scroll(to: 250)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        check(handle.scrollView?.documentVisibleRect.minY == 250, "dragging the scrollbar moves the real scroll view: \(String(describing: handle.scrollView?.documentVisibleRect))")
+    }
+
+    /// Where a right-click lands in the real layout: tiles open their own menu, everything else in a room the room's.
+    private static func rightClickTests() {
+        for design in DesignSetting.allCases {
+            let model = AppModel(demo: true)
+            model.setDesign(design)
+            let host = NSHostingView(rootView: PopoverView().environment(model))
+            host.frame = NSRect(origin: .zero, size: host.fittingSize)
+            let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.contentView = host
+            for _ in 0..<2 {
+                host.layoutSubtreeIfNeeded()
+                RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+                window.setContentSize(host.fittingSize)
+            }
+            var catchers: [String: [NSView]] = [:]
+            func collect(_ view: NSView) {
+                if let catcher = view as? RightClickCatcher.CatcherView { catchers[catcher.name, default: []].append(catcher) }
+                view.subviews.forEach(collect)
+            }
+            collect(host)
+            RightClickCatcher.CatcherView.pretendRightClick = true
+            defer { RightClickCatcher.CatcherView.pretendRightClick = false }
+            func hit(_ point: NSPoint) -> String {
+                let target = host.hitTest(host.superview?.convert(point, from: nil) ?? point)
+                return (target as? RightClickCatcher.CatcherView)?.name ?? "nothing (\(target.map { String(describing: type(of: $0)) } ?? "nil"))"
+            }
+            func frame(_ name: String) -> NSRect? {
+                catchers[name]?.map { $0.convert($0.bounds, to: nil) }.max { $0.height < $1.height }
+            }
+            // Living Room has four lamps: TV Strip (4) sits alone in the second row.
+            guard let strip = frame("lamp 4"), let room = frame("room living") else {
+                check(false, "\(design): found the room and its lamp: \(catchers.keys.sorted())")
+                continue
+            }
+            check(hit(NSPoint(x: strip.midX, y: strip.midY)) == "lamp 4", "\(design): a tile keeps its own menu")
+            for x in [strip.maxX + 4, strip.maxX + 60, room.maxX - 60, room.maxX - 3] {
+                let found = hit(NSPoint(x: x, y: strip.midY))
+                check(found == "room living", "\(design): empty space at x \(Int(x)) opens the room menu, not \(found)")
+            }
+            for x in [room.minX + 40, room.midX, room.maxX - 30] {
+                let found = hit(NSPoint(x: x, y: room.maxY - 14))
+                check(found == "room living", "\(design): the title row at x \(Int(x)) opens the room menu, not \(found)")
+            }
+        }
+        let model = AppModel(demo: true)
+        let living = model.sections.first { $0.id == "living" }!
+        let titles = { NSMenu(RoomMenu.entries(living, model: model)).items.filter { !$0.isSeparatorItem }.map(\.title) }
+        check(titles() == ["Turn off Living Room in 5 min", "Hide Living Room from Glow", "Lamps & Rooms…"], "room menu: \(titles())")
+        model.toggleRoomTimer(living)
+        check(titles().first == "Stop the timer for Living Room", "room menu while counting: \(titles())")
+    }
+
+    /// The Risograph menu's own panel: keys, clicks outside, never key, gone with its window.
+    private static func printedMenuTests() {
+        func key(_ code: UInt16) -> NSEvent {
+            NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,
+                             characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: code)!
+        }
+        func click(_ type: NSEvent.EventType, in window: NSWindow) -> NSEvent {
+            NSEvent.mouseEvent(with: type, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
+                               context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+        }
+        let parent = NSWindow(contentRect: NSRect(x: 100, y: 100, width: 200, height: 200), styleMask: .borderless, backing: .buffered, defer: false)
+        parent.isReleasedWhenClosed = false
+        parent.alphaValue = 0
+        parent.orderFront(nil)
+        defer { parent.orderOut(nil) }
+        var fired: [String] = []
+        let entries = LampMenu.printed(lamp: demoLamp(capability: .color(whites: 153...500)), onColor: { _ in }, onWhite: { _ in },
+                                       onRename: { fired.append("rename") }, onHide: { fired.append("hide") })
+        func open() -> PrintedMenu { PrintedMenu.show(entries, at: NSPoint(x: 150, y: 300), from: parent) }
+
+        var menu = open()
+        check(!menu.panel.canBecomeKey && parent.childWindows?.contains(menu.panel) == true, "printed menu never takes the key window")
+        check(menu.panel.frame.width > 200 && menu.panel.frame.height > 120, "printed menu has a size: \(menu.panel.frame.size)")
+        check(menu.handle(key(125)) && menu.state.highlighted == 2, "↓ highlights the first item, not the colors")
+        _ = menu.handle(key(125)); _ = menu.handle(key(125))
+        check(menu.state.highlighted == 2, "↓ wraps around")
+        _ = menu.handle(key(126)); _ = menu.handle(key(36))
+        check(fired == ["hide"] && PrintedMenu.current == nil, "Return runs the item and closes: \(fired)")
+
+        menu = open()
+        check(menu.handle(key(53)) && PrintedMenu.current == nil && parent.childWindows?.isEmpty != false, "Esc closes")
+        menu = open()
+        check(!menu.handle(click(.leftMouseDown, in: menu.panel)) && PrintedMenu.current === menu, "a click inside reaches the menu")
+        check(menu.handle(click(.leftMouseDown, in: parent)) && PrintedMenu.current == nil, "a click outside only closes it")
+        menu = open()
+        check(!menu.handle(click(.rightMouseDown, in: parent)) && PrintedMenu.current == nil, "a right-click outside goes on to the next tile")
+        let first = open(), second = open()
+        check(!first.panel.isVisible && PrintedMenu.current === second, "only one menu at a time")
+        NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: parent)
+        check(PrintedMenu.current == nil, "closes with the popover")
+        check(fired == ["hide"], "closing runs nothing")
     }
 
     // MARK: Arrange & hide, room switch, appearance (0.2.0)
@@ -358,6 +512,15 @@ enum SelfTest {
         a.setAppearance(.dark)
         check(AppModel(demo: false, preferences: prefs, keyStore: .selfTest).appearance == .dark, "appearance persists")
         a.setAppearance(.system)
+
+        // So are the design and the All off minutes; a broken value falls back to the default.
+        check(a.design == .standard, "Boring stays the default design")
+        a.setDesign(.risograph); a.setAllOffMinutes(15)
+        let again = AppModel(demo: false, preferences: prefs, keyStore: .selfTest)
+        check(again.design == .risograph && again.allOffMinutes == 15, "design and All off minutes persist")
+        prefs.design = "nope"; prefs.allOffMinutes = -3
+        let broken = AppModel(demo: false, preferences: prefs, keyStore: .selfTest)
+        check(broken.design == .standard && broken.allOffMinutes == 5, "bad saved values fall back")
 
         // Update banner: new install → none; version change → shown once.
         let fresh = Preferences.scratch()
@@ -595,6 +758,7 @@ enum SelfTest {
 
     private static func formatTests() {
         check(AllOffControl.format(300) == "5:00", "5:00")
+        check([0, 5, 60].map(AllOffDelay.buttonTitle) == ["All off", "All off in 5 min", "All off in 1 hour"], "All off button titles")
         check(AllOffControl.format(299.2) == "5:00", "rounds up so it never shows 4:59 at start")
         check(AllOffControl.format(59) == "0:59", "0:59")
         check(AllOffControl.format(3600) == "1:00:00", "1:00:00")

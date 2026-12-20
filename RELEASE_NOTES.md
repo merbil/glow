@@ -1,5 +1,18 @@
 # Glow release notes
 
+## 0.4.0 (build 16): 2026-12-20
+
+### Added
+- A second design called **Risograph**, with grainy paper, blue and pink ink and everything printed slightly off (in Settings and the menus too). You can pick it in Settings › General › Design. The design Glow always had is still the default, and now it's called Boring.
+- You can now set room timers. Right-click a room's name or the empty space next to its lamps and pick "Turn off Kitchen in 5 min", so only that room switches off later. The countdown shows next to the room's name, and the same menu stops it. Like the All off timer, it runs on the bridge.
+- Settings › General has the delay for the All off button and the room timers, anywhere from right away to 1 hour.
+- About now links to the story behind Glow, and also to Ko-fi.
+
+### Changed
+- The gear opens Settings right away, so there's no menu in between. Quit is at the top right of Settings, and a dot on the gear tells you when a new version is out.
+- The Settings window stays on top until you close it, so it doesn't disappear behind other windows any more.
+- All off is now one button instead of a menu. "All off in 5 min" starts the timer, and clicking it again stops it. If you want everything off at once like "Now" did, set the delay to "Right away".
+
 ## 0.3.7 (build 15): 2026-10-27
 
 ### Fixed

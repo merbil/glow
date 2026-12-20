@@ -22,10 +22,11 @@ You don't need Siri, Alexa or your phone.</p>
 - **See every lamp** grouped by your Hue rooms, as tiles that glow in each lamp's real color.
 - **Click** a tile to switch a lamp on or off, or **drag sideways** to dim it.
 - **Right-click** for colors and whites (Glow only offers what that lamp supports).
-- **Room switches** turn a whole room on or off.
-- **All off** turns everything off now, or in 5, 15, 30 or 60 minutes. The timer runs on the bridge, so it still works while your Mac sleeps.
+- **Room switches** turn a whole room on or off. Right-click a room's name to turn it off in 5 minutes instead.
+- **All off in 5 min** is one button: click it to start the timer, click again to stop it. Settings has other delays, from right away to an hour. The timer runs on the bridge, so it still works while your Mac sleeps.
 - **Lamps & Rooms** in Settings lets you drag rooms and lamps into your desired order and hide the ones you never interact with. It only changes Glow, so your Hue setup isn't touched.
 - Changes from the Hue app, wall switches and voice assistants **show up live**.
+- **Two designs** in Settings: Boring, the one Glow always had, and Risograph, with grainy paper and two inks.
 - Works in **dark and light mode**, with keyboard and VoiceOver support.
 
 <p align="center">

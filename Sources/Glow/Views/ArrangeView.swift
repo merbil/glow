@@ -7,18 +7,19 @@ import UniformTypeIdentifiers
 struct ArrangeView: View {
     @Environment(AppModel.self) private var model
     @State private var dragging: String?
+    private var isRiso: Bool { model.design == .risograph }
 
     var body: some View {
         VStack(spacing: 0) {
             Text("Drag rooms and lamps to reorder them. Use the eye to hide things you don't need. This only changes Glow, not your Hue setup.")
-                .font(.system(size: 11.5))
-                .foregroundStyle(.secondary)
+                .font(isRiso ? Riso.medium(12) : .system(size: 11.5))
+                .foregroundStyle(model.design.secondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 18)
                 .padding(.top, 8)
                 .padding(.bottom, 10)
 
-            ScrollView(.vertical, showsIndicators: true) {
+            SettingsScroll(riso: isRiso) {
                 VStack(spacing: 10) {
                     ForEach(model.sections(includeHidden: true)) { section in
                         roomCard(section)
@@ -28,7 +29,7 @@ struct ArrangeView: View {
                 .padding(.bottom, 12)
             }
 
-            Divider().padding(.horizontal, 14)
+            if isRiso { Riso.DashedRule().padding(.horizontal, 18) } else { Divider().padding(.horizontal, 14) }
             HStack {
                 Button("Reset Order") { withAnimation { model.resetArrangement() } }
                 Spacer()
@@ -37,7 +38,7 @@ struct ArrangeView: View {
                 }
             }
             .buttonStyle(.link)
-            .font(.system(size: 12))
+            .font(isRiso ? Riso.bold(12) : .system(size: 12))
             .padding(.horizontal, 18)
             .padding(.vertical, 10)
         }
@@ -49,10 +50,10 @@ struct ArrangeView: View {
             // Room row: drag handle, name, eye.
             HStack(spacing: 8) {
                 Image(systemName: "line.3.horizontal")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(model.design.secondary)
                     .accessibilityHidden(true)
                 Text(section.title)
-                    .font(.system(size: 12.5, weight: .semibold))
+                    .font(isRiso ? Riso.bold(13) : .system(size: 12.5, weight: .semibold))
                 Spacer()
                 eyeButton(hidden: section.isHidden, label: section.title) {
                     model.setRoomHidden(section.id, !section.isHidden)
@@ -81,11 +82,9 @@ struct ArrangeView: View {
                         .font(.system(size: 10))
                         .foregroundStyle(.tertiary)
                         .accessibilityHidden(true)
-                    Circle()
-                        .fill(lamp.isOn && lamp.isReachable ? HueColor.rgb(for: lamp).color : Color.primary.opacity(0.15))
-                        .frame(width: 10, height: 10)
+                    swatch(lamp)
                     Text(model.displayName(lamp))
-                        .font(.system(size: 12))
+                        .font(isRiso ? Riso.medium(12.5) : .system(size: 12))
                         .strikethrough(hidden, color: .secondary)
                         .foregroundStyle(hidden ? .secondary : .primary)
                     Spacer()
@@ -106,9 +105,37 @@ struct ArrangeView: View {
             }
         }
         .padding(.vertical, 4)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.primary.opacity(0.05)))
+        .background {
+            if isRiso {
+                RoundedRectangle(cornerRadius: Riso.radius).strokeBorder(Riso.blue, lineWidth: 2)
+            } else {
+                RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.primary.opacity(0.05))
+            }
+        }
         .opacity(section.isHidden ? 0.55 : 1)
         .animation(.easeOut(duration: 0.15), value: model.sections(includeHidden: true).map(\.id))
+    }
+
+    /// The lamp's color: a dot, or a small printed tile in Risograph.
+    @ViewBuilder
+    private func swatch(_ lamp: Lamp) -> some View {
+        let lit = lamp.isOn && lamp.isReachable
+        if isRiso {
+            let shape = RoundedRectangle(cornerRadius: 1.5)
+            ZStack {
+                if lit { HueColor.rgb(for: lamp).color } else { Riso.DotScreen(opacity: 0.35) }
+            }
+            .frame(width: 20, height: 13)
+            .clipShape(shape)
+            .overlay {
+                if lit { shape.strokeBorder(Riso.pink.opacity(0.75), lineWidth: 1.5).offset(x: 2, y: 1.5) }
+                shape.strokeBorder(Riso.blue, lineWidth: 1.5)
+            }
+        } else {
+            Circle()
+                .fill(lit ? HueColor.rgb(for: lamp).color : Color.primary.opacity(0.15))
+                .frame(width: 10, height: 10)
+        }
     }
 
     private func eyeButton(hidden: Bool, label: String, action: @escaping () -> Void) -> some View {

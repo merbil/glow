@@ -17,8 +17,8 @@ struct RenameView: View {
                         .textFieldStyle(.roundedBorder)
                         .focused($focused)          // Return triggers Save (default action)
                     Text("This name is only used in Glow. Leave it empty to use the Hue name, \"\(lamp.hueName)\".")
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(.secondary)
+                        .font(model.design == .risograph ? Riso.medium(12) : .system(size: 11.5))
+                        .foregroundStyle(model.design.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                     HStack {
                         Spacer()
@@ -35,7 +35,7 @@ struct RenameView: View {
                 }
             } else {
                 Text("This lamp is no longer available.")
-                    .font(.system(size: 12)).foregroundStyle(.secondary)
+                    .font(.system(size: 12)).foregroundStyle(model.design.secondary)
                     .padding(18)
             }
         }
@@ -44,38 +44,5 @@ struct RenameView: View {
     private func save(_ lamp: Lamp) {
         model.rename(lamp, to: name)
         model.page = .lights
-    }
-}
-
-/// "Are you sure?" before forgetting the bridge.
-@MainActor
-struct ConfirmForgetView: View {
-    @Environment(AppModel.self) private var model
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            PageHeader(title: "Forget Hue Bridge?")
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(alignment: .top, spacing: 10) {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.orange)
-                        .font(.system(size: 18))
-                    Text("Glow will disconnect from your bridge and remove its key. To use Glow again you'll have to pair again by pressing the button on the bridge.\n\nYour lamps, rooms and Hue app are not changed.")
-                        .font(.system(size: 12))
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                HStack {
-                    Spacer()
-                    Button("Cancel") { model.page = .lights }
-                        .keyboardShortcut(.cancelAction)
-                    Button("Forget Bridge", role: .destructive) {
-                        model.page = .lights
-                        model.forgetBridge()
-                    }
-                }
-            }
-            .padding(.horizontal, 18)
-            .padding(.bottom, 16)
-        }
     }
 }

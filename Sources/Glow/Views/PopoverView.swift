@@ -22,10 +22,10 @@ struct PopoverView: View {
                 switch model.page {
                 case .lights: LightsView()
                 case .rename(let id): RenameView(lampID: id)
-                case .confirmForget: ConfirmForgetView()
                 }
             }
         }
+        .modifier(DesignBackdrop(design: model.design))
         .frame(width: Metrics.popoverWidth)
         .fixedSize(horizontal: false, vertical: true)
         .background(GeometryReader { geo in
@@ -36,7 +36,7 @@ struct PopoverView: View {
         .background(WindowFitter(contentHeight: contentHeight))
         .animation(.easeOut(duration: 0.18), value: model.page)
         .onAppear { model.popoverDidAppear() }
-        // Always reopen on the lights page (not on Rename or "Forget bridge?").
+        // Always reopen on the lights page (not on Rename).
         .onDisappear { model.page = .lights }
     }
 }
@@ -61,7 +61,7 @@ struct PageHeader: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Back")
             .keyboardShortcut(.cancelAction)
-            Text(title).font(.system(size: 15, weight: .semibold))
+            Text(title).font(model.design == .risograph ? Riso.bold(17) : .system(size: 15, weight: .semibold))
             Spacer()
             if let trailing { trailing }
         }
