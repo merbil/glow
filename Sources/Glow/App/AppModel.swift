@@ -1479,6 +1479,14 @@ final class AppModel {
     }
     #endif
 
+    #if DEBUG
+    func useLongNamesForPreview() {
+        for (id, name) in ["8": "Bedroom light left", "3": "Reading corner lamp", "5": "Zeynep's desk lamp"] {
+            if let lamp = lamps[id] { rename(lamp, to: name) }
+        }
+    }
+    #endif
+
     // MARK: - Demo data (for `--demo` and `--snapshot`)
 
     static let demoTypes = ["Floor": "floor_shade", "Ceiling": "ceiling_round", "Corner": "floor_lantern",

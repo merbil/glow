@@ -312,6 +312,7 @@ enum SelfTest {
         printedMenuTests()
         rightClickTests()
         lampIconTests()
+        marqueeTests()
         scrollBarTests()
     }
 
@@ -368,6 +369,17 @@ enum SelfTest {
         state.move(1); state.move(1)
         state.runHighlighted()
         check(picked == .deskLamp, "printed icon menu: arrow keys and Return pick an icon")
+    }
+
+    private static func marqueeTests() {
+        check(!Marquee.overflows(text: 80, visible: 80) && !Marquee.overflows(text: 80, visible: 0) && Marquee.overflows(text: 90, visible: 80),
+              "only a name that doesn't fit slides")
+        let lap = Marquee.rest + Double((100 + Marquee.gap) / Marquee.speed)
+        check(Marquee.offset(at: 0, text: 100) == 0 && Marquee.offset(at: Marquee.rest, text: 100) == 0, "the name rests first")
+        check(abs(Marquee.offset(at: Marquee.rest + 1, text: 100) - Marquee.speed) < 0.01, "then slides at a steady speed")
+        check(abs(Marquee.offset(at: lap - 0.001, text: 100) - (100 + Marquee.gap)) < 0.1 && Marquee.offset(at: lap + 0.5, text: 100) == 0,
+              "a lap ends where the second copy sits at the start, so the loop has no jump")
+        check(Marquee.offset(at: -5, text: 100) == 0, "a clock set back doesn't move it")
     }
 
     private static func scrollBarTests() {

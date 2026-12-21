@@ -190,11 +190,9 @@ struct LampTile: View {
 
             Spacer(minLength: 0)
 
-            Text(name)
-                .font(isRiso ? Riso.bold(13) : .system(size: 12.5, weight: .semibold))
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .foregroundStyle(isLit ? textOnLit : isRiso ? Riso.blue : Color.primary)
+            MarqueeText(text: name,
+                        font: isRiso ? Riso.bold(13) : .system(size: 12.5, weight: .semibold),
+                        color: isLit ? textOnLit : isRiso ? Riso.blue : Color.primary)
             Text(statusText)
                 .font(isRiso ? Riso.medium(11.5) : .system(size: 11).monospacedDigit())
                 .italic(!lamp.isReachable && !isRiso)

@@ -1,5 +1,10 @@
 # Glow release notes
 
+## 0.5.1 (build 18): 2026-12-21
+
+### Changed
+- Lamp names that are too long for their tile now slide sideways, so you can read the whole name instead of one cut with "...". If you have Reduce Motion on in macOS, they stay still and cut like before.
+
 ## 0.5.0 (build 17): 2026-12-21
 
 ### Added

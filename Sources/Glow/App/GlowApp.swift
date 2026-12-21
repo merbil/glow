@@ -216,6 +216,7 @@ private struct MenuBarLabel: View {
         #if DEBUG
         // `--demo --open-settings`: the real Settings window, for checking its title bar.
         .onAppear {
+            if model.isDemo, CommandLine.arguments.contains("--long-names") { model.useLongNamesForPreview() }
             guard model.isDemo, CommandLine.arguments.contains("--open-settings") else { return }
             openWindow(id: "settings")
             // `--switch-design`: change the design while the window is open.

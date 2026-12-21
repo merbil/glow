@@ -25,6 +25,11 @@ enum Snapshot {
             }
         }
         #if DEBUG
+        // `--long-names [seconds]`: names that don't fit, at that moment of their slide.
+        if let i = args.firstIndex(of: "--long-names") {
+            model.useLongNamesForPreview()
+            MarqueeText.previewTime = i + 1 < args.count ? Double(args[i + 1]) ?? 0 : 0
+        }
         if let i = args.firstIndex(of: "--onboarding"), i + 1 < args.count {
             let bridges = [DiscoveredBridge(host: "192.168.1.20"), DiscoveredBridge(host: "192.168.1.31")]
             switch args[i + 1] {
