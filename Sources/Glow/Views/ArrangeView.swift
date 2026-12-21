@@ -83,6 +83,7 @@ struct ArrangeView: View {
                         .foregroundStyle(.tertiary)
                         .accessibilityHidden(true)
                     swatch(lamp)
+                    LampIconPicker(lamp: lamp, isRiso: isRiso)
                     Text(model.displayName(lamp))
                         .font(isRiso ? Riso.medium(12.5) : .system(size: 12))
                         .strikethrough(hidden, color: .secondary)
@@ -184,5 +185,56 @@ private struct ReorderDrop: DropDelegate {
     private func split(_ value: String) -> (String, String) {
         let parts = value.split(separator: ":", maxSplits: 1).map(String.init)
         return (parts.first ?? "", parts.count > 1 ? parts[1] : "")
+    }
+}
+
+/// The icon button in a lamp's row: opens a menu of the five icons, printed in Risograph.
+@MainActor
+struct LampIconPicker: View {
+    @Environment(AppModel.self) private var model
+    let lamp: Lamp
+    let isRiso: Bool
+    @State private var anchor = MenuAnchor()
+
+    var body: some View {
+        let icon = model.icon(for: lamp)
+        Button { open() } label: {
+            HStack(spacing: 2) {
+                Image(systemName: icon.symbol).font(.system(size: 11, weight: .semibold)).frame(width: 16)
+                Image(systemName: "chevron.down").font(.system(size: 7, weight: .bold))
+            }
+            .foregroundStyle(isRiso ? Riso.blue : Color.secondary)
+            .padding(.horizontal, 5)
+            .frame(height: 20)
+            .background {
+                if isRiso {
+                    RoundedRectangle(cornerRadius: 2).strokeBorder(Riso.blue, lineWidth: 1.5)
+                } else {
+                    RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color.primary.opacity(0.08))
+                }
+            }
+            .background(MenuAnchorView(anchor: anchor))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help("Icon: \(icon.title)")
+        .accessibilityLabel("Icon for \(model.displayName(lamp))")
+        .accessibilityValue(icon.title)
+    }
+
+    static func entries(current: LampIcon, pick: @escaping @MainActor (LampIcon) -> Void) -> [MenuEntry] {
+        LampIcon.allCases.map { icon in
+            .choice(icon.title, symbol: icon.symbol, checked: icon == current, action: { pick(icon) })
+        }
+    }
+
+    private func open() {
+        let entries = Self.entries(current: model.icon(for: lamp)) { [model, lamp] in model.setIcon($0, for: lamp) }
+        if isRiso, let window = anchor.view?.window, let corner = anchor.screenBottomLeft {
+            PrintedMenu.show(entries, at: NSPoint(x: corner.x, y: corner.y - 4), from: window)
+        } else if let view = anchor.view {
+            let menu = NSMenu(entries)
+            menu.popUp(positioning: nil, at: NSPoint(x: 0, y: view.isFlipped ? view.bounds.maxY + 4 : -4), in: view)
+        }
     }
 }

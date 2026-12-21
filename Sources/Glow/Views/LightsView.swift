@@ -94,6 +94,7 @@ struct LightsView: View {
                                     name: model.displayName(lamp),
                                     model: model,
                                     design: model.design,
+                                    icon: model.icon(for: lamp),
                                     onToggle: { model.toggle(lamp) },
                                     onBrightness: { model.setBrightness(lamp, to: $0) },
                                     onColor: { model.setColor(lamp, $0) },

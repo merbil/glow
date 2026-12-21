@@ -9,6 +9,7 @@ struct LampTile: View {
     let name: String
     var model: AppModel? = nil
     var design: DesignSetting = .standard
+    var icon: LampIcon = .bulb
     let onToggle: () -> Void
     let onBrightness: (Double) -> Void
     let onColor: (ColorPalette.Swatch) -> Void
@@ -173,9 +174,15 @@ struct LampTile: View {
 
     private var content: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if !isRiso { ZStack {
+            if isRiso {
+                // One ink only: an offset pink copy made the small pictures look smudged.
+                Image(systemName: icon.symbol)
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(isLit ? Riso.ink : Riso.blue)
+                    .frame(height: 17, alignment: .topLeading)
+            } else { ZStack {
                 Circle().fill(isLit ? Color.white.opacity(0.6) : Color.primary.opacity(0.12))
-                Image(systemName: "lightbulb.fill")
+                Image(systemName: icon.symbol)
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(isLit ? Self.ink.opacity(0.8) : Color.secondary)
             }

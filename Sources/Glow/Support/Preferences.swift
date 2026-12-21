@@ -69,6 +69,12 @@ struct Preferences {
     }
 
     /// Lamp ids in the order the user arranged them (one list; each room uses the relative order).
+    /// Icons picked in Glow, by lamp id (`LampIcon` raw values). Kept when the bridge is forgotten, like names.
+    var lampIcons: [String: String] {
+        get { defaults.dictionary(forKey: "lampIcons") as? [String: String] ?? [:] }
+        nonmutating set { defaults.set(newValue, forKey: "lampIcons") }
+    }
+
     var lampOrder: [String] {
         get { defaults.stringArray(forKey: "lampOrder") ?? [] }
         nonmutating set { defaults.set(newValue, forKey: "lampOrder") }

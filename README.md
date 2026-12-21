@@ -26,6 +26,7 @@ You don't need Siri, Alexa or your phone.</p>
 - **All off in 5 min** is one button: click it to start the timer, click again to stop it. Settings has other delays, from right away to an hour. The timer runs on the bridge, so it still works while your Mac sleeps.
 - **Lamps & Rooms** in Settings lets you drag rooms and lamps into your desired order and hide the ones you never interact with. It only changes Glow, so your Hue setup isn't touched.
 - Changes from the Hue app, wall switches and voice assistants **show up live**.
+- **Lamp icons** show what each lamp is: a bulb, desk lamp, ceiling light, floor lamp or light strip. Glow starts from the lamp type in the Hue app, and you can change it in Settings › Lamps & Rooms.
 - **Two designs** in Settings: Boring, the one Glow always had, and Risograph, with grainy paper and two inks.
 - Works in **dark and light mode**, with keyboard and VoiceOver support.
 

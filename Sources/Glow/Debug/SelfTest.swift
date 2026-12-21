@@ -144,6 +144,11 @@ enum SelfTest {
             check(caps[1] == .whites(153...454), "ambiance capability: \(caps[1])")
             check(caps[2] == .single, "white-only capability: \(caps[2])")
             check(decoded[0].dimming?.brightness == 40.5, "brightness decoded")
+            check(decoded.map(\.metadata.archetype) == ["sultan_bulb", "floor_shade", "classic_bulb"], "lamp types decoded")
+            let bare = try JSONDecoder().decode(HueLightResource.Metadata.self, from: Data(#"{"name":"Old"}"#.utf8))
+            check(bare.archetype == nil && bare.name == "Old", "a lamp without a type still decodes")
+            let odd = try JSONDecoder().decode(HueLightResource.Metadata.self, from: Data(#"{"name":"Odd","archetype":7}"#.utf8))
+            check(odd.archetype == nil, "a lamp type that isn't text is ignored")
         } catch {
             check(false, "light decoding threw \(error)")
         }
@@ -306,7 +311,63 @@ enum SelfTest {
         check(height > 60 && height < 160, "color section has a sensible height: \(height)")
         printedMenuTests()
         rightClickTests()
+        lampIconTests()
         scrollBarTests()
+    }
+
+    private static func lampIconTests() {
+        let types: [String?: LampIcon] = [
+            "ceiling_round": .ceilingLight, "ceiling_square": .ceilingLight, "recessed_ceiling": .ceilingLight,
+            "pendant_round": .ceilingLight, "pendant_long": .ceilingLight, "hue_centris": .ceilingLight,
+            "floor_shade": .floorLamp, "floor_lantern": .floorLamp, "hue_signe": .floorLamp,
+            "table_shade": .deskLamp, "table_wash": .deskLamp, "hue_go": .deskLamp, "hue_iris": .deskLamp,
+            "hue_bloom": .deskLamp, "flexible_lamp": .deskLamp,
+            "hue_lightstrip": .lightStrip, "hue_lightstrip_tv": .lightStrip, "hue_play": .lightStrip, "hue_tube": .lightStrip,
+            "sultan_bulb": .bulb, "classic_bulb": .bulb, "candle_bulb": .bulb, "unknown_archetype": .bulb,
+            "plug": .bulb, "": .bulb, nil: .bulb, "CEILING_ROUND": .ceilingLight,
+        ]
+        for (type, icon) in types {
+            check(LampIcon(archetype: type) == icon, "Hue type \(type ?? "none") → \(icon.title)")
+        }
+        for icon in LampIcon.allCases {
+            check(NSImage(systemSymbolName: icon.symbol, accessibilityDescription: nil) != nil, "\(icon.title) has a symbol on this macOS")
+        }
+
+        let suite = "com.merterbil.glow.scratch.icons"
+        UserDefaults().removePersistentDomain(forName: suite)
+        let prefs = Preferences(defaults: UserDefaults(suiteName: suite)!)
+        let model = AppModel(demo: true, preferences: prefs)
+        let desk = model.lamps["5"]!, strip = model.lamps["4"]!, shelf = model.lamps["6"]!
+        check(model.icon(for: desk) == .deskLamp && model.icon(for: strip) == .lightStrip && model.icon(for: shelf) == .bulb,
+              "icons start from the Hue type")
+        model.setIcon(.floorLamp, for: desk)
+        check(model.icon(for: desk) == .floorLamp, "a pick in Glow wins over the Hue type")
+        var retyped = desk
+        retyped.archetype = "hue_lightstrip"
+        check(model.icon(for: retyped) == .floorLamp, "the pick stays when the Hue type changes")
+        check(AppModel(demo: true, preferences: prefs).icon(for: desk) == .floorLamp, "the pick is remembered across a relaunch")
+        prefs.lampIcons = ["6": "spaceship"]
+        check(AppModel(demo: true, preferences: prefs).icon(for: shelf) == .bulb, "an unknown saved icon falls back to the Hue type")
+        prefs.forgetBridge()
+        check(prefs.lampIcons["6"] != nil, "forgetting the bridge keeps the icons, like the names")
+        UserDefaults().removePersistentDomain(forName: suite)
+
+        // The picker's menu, both kinds.
+        var picked: LampIcon?
+        let entries = LampIconPicker.entries(current: .ceilingLight) { picked = $0 }
+        check(entries.count == 5, "the icon menu lists five icons")
+        let checked = entries.compactMap { if case .choice(let title, _, true, _) = $0 { title } else { nil } }
+        check(checked == ["Ceiling light"], "only the current icon is checked: \(checked)")
+        let native = NSMenu(entries)
+        check(native.items.count == 5 && native.items.allSatisfy { $0.image != nil }
+              && native.items.filter { $0.state == .on }.map(\.title) == ["Ceiling light"],
+              "native icon menu: pictures and one check mark")
+        native.performActionForItem(at: 3)
+        check(picked == .floorLamp, "choosing in the native menu picks that icon")
+        let state = PrintedMenuState(entries: entries)
+        state.move(1); state.move(1)
+        state.runHighlighted()
+        check(picked == .deskLamp, "printed icon menu: arrow keys and Return pick an icon")
     }
 
     private static func scrollBarTests() {

@@ -133,6 +133,7 @@ final class AppModel {
 
     // Local-only customization
     private(set) var customNames: [String: String]
+    private(set) var lampIcons: [String: String]
     private(set) var hiddenLampIDs: Set<String>
     private(set) var hiddenRoomIDs: Set<String>
     private(set) var roomOrder: [String]
@@ -194,6 +195,7 @@ final class AppModel {
         self.keyStore = demo ? .selfTest : keyStore
         lastContact = prefs.lastBridgeContact
         customNames = prefs.customNames
+        lampIcons = prefs.lampIcons
         hiddenLampIDs = prefs.hiddenLampIDs
         hiddenRoomIDs = prefs.hiddenRoomIDs
         roomOrder = prefs.roomOrder
@@ -256,6 +258,16 @@ final class AppModel {
     var anyOn: Bool { lamps.values.contains { $0.isOn && $0.isReachable } }
 
     func displayName(_ lamp: Lamp) -> String { customNames[lamp.id] ?? lamp.hueName }
+
+    /// The icon picked in Glow, else the one for the lamp's Hue type.
+    func icon(for lamp: Lamp) -> LampIcon {
+        lampIcons[lamp.id].flatMap(LampIcon.init(rawValue:)) ?? LampIcon(archetype: lamp.archetype)
+    }
+
+    func setIcon(_ icon: LampIcon, for lamp: Lamp) {
+        lampIcons[lamp.id] = icon.rawValue
+        prefs.lampIcons = lampIcons
+    }
 
     /// The connected bridge's address (for the Settings window).
     var bridgeHost: String? { isDemo ? "Demo" : prefs.bridgeHost }
@@ -578,7 +590,8 @@ final class AppModel {
                     isReachable: !unreachableDevices.contains(light.owner.rid),
                     capability: Self.capability(of: light),
                     isDimmable: light.dimming != nil,
-                    v1Path: validV1Path(light.id_v1, kind: "lights")
+                    v1Path: validV1Path(light.id_v1, kind: "lights"),
+                    archetype: light.metadata.archetype
                 )
                 // A local change newer than this snapshot wins.
                 if isSuppressed(light.id), let current = lamps[light.id] {
@@ -1468,6 +1481,11 @@ final class AppModel {
 
     // MARK: - Demo data (for `--demo` and `--snapshot`)
 
+    static let demoTypes = ["Floor": "floor_shade", "Ceiling": "ceiling_round", "Corner": "floor_lantern",
+                            "TV Strip": "hue_lightstrip_tv", "Desk": "table_shade", "Monitor Bar": "hue_play",
+                            "Hallway": "pendant_round", "Kitchen": "recessed_ceiling", "Bedside L": "sultan_bulb",
+                            "Bedside R": "sultan_bulb", "Shelf": "classic_bulb", "Balcony": "classic_bulb"]
+
     private func loadDemoData() {
         isPaired = true
         connection = .live
@@ -1475,7 +1493,7 @@ final class AppModel {
                   xy: (Double, Double)? = nil, mirek: Int? = nil, reachable: Bool = true,
                   _ capability: LampCapability = .color(whites: 153...500)) -> Lamp {
             Lamp(id: id, deviceID: "\(room)-\(id)", hueName: name, isOn: on, brightness: bri,
-                 xy: xy, mirek: mirek, isReachable: reachable, capability: capability)
+                 xy: xy, mirek: mirek, isReachable: reachable, capability: capability, archetype: Self.demoTypes[name])
         }
         let ambiance = LampCapability.whites(153...454)
         let all = [

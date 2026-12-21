@@ -4,10 +4,20 @@ import SwiftUI
 /// One line of a menu that exists in both designs (native, or printed in Risograph).
 enum MenuEntry {
     case button(String, enabled: Bool = true, action: @MainActor () -> Void)
+    /// One of a set of options, with its picture and a check mark on the current one.
+    case choice(String, symbol: String, checked: Bool, action: @MainActor () -> Void)
     case note(String)
     case separator
     /// Stays open when clicked (the color picker).
     case content(AnyView)
+
+    /// What clicking the entry does, if it can be clicked.
+    var action: (@MainActor () -> Void)? {
+        switch self {
+        case .button(_, true, let action), .choice(_, _, _, let action): action
+        default: nil
+        }
+    }
 }
 
 /// The Risograph menu. A native NSMenu always keeps the system's own frame, so this is a small panel
@@ -122,7 +132,7 @@ final class PrintedMenuState {
     init(entries: [MenuEntry]) { self.entries = entries }
 
     private var selectable: [Int] {
-        entries.indices.filter { if case .button(_, true, _) = entries[$0] { true } else { false } }
+        entries.indices.filter { entries[$0].action != nil }
     }
 
     func move(_ step: Int) {
@@ -138,7 +148,7 @@ final class PrintedMenuState {
     func runHighlighted() { if let highlighted { run(highlighted) } }
 
     func run(_ index: Int) {
-        guard case .button(_, true, let action) = entries[index] else { return }
+        guard let action = entries[index].action else { return }
         close()
         action()
     }
@@ -184,6 +194,28 @@ struct PrintedMenuView: View {
             .opacity(enabled ? 1 : 0.45)
             .onHoverAlways { inside in
                 if inside, enabled { state.highlighted = index }
+                else if state.highlighted == index { state.highlighted = nil }
+            }
+        case .choice(let title, let symbol, let checked, _):
+            let lit = state.highlighted == index
+            Button { state.run(index) } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)).opacity(checked ? 1 : 0)
+                    Image(systemName: symbol).font(.system(size: 13, weight: .medium)).frame(width: 18)
+                    Text(title).font(Riso.bold(13))
+                }
+                .foregroundStyle(lit ? Riso.paper : Riso.blue)
+                .padding(.leading, 10)
+                .padding(.trailing, 16)
+                .frame(maxWidth: .infinity, minHeight: 25, alignment: .leading)
+                .background(lit ? Riso.blue : .clear)
+                .padding(.horizontal, 2)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(checked ? .isSelected : [])
+            .onHoverAlways { inside in
+                if inside { state.highlighted = index }
                 else if state.highlighted == index { state.highlighted = nil }
             }
         case .note(let text):

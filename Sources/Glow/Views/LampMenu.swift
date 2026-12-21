@@ -93,6 +93,11 @@ extension NSMenu {
                 let item = ClosureMenuItem(title, action: { MainActor.assumeIsolated { action() } })
                 item.isEnabled = enabled
                 addItem(item)
+            case .choice(let title, let symbol, let checked, let action):
+                let item = ClosureMenuItem(title, action: { MainActor.assumeIsolated { action() } })
+                item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+                item.state = checked ? .on : .off
+                addItem(item)
             case .note(let text):
                 let item = NSMenuItem(title: text, action: nil, keyEquivalent: "")
                 item.isEnabled = false
@@ -115,9 +120,27 @@ final class MenuAnchor {
         return window.convertPoint(toScreen: view.convert(NSPoint(x: view.bounds.midX, y: view.bounds.midY), to: nil))
     }
 
+    /// The view's bottom-left corner, in screen coordinates.
+    var screenBottomLeft: NSPoint? {
+        guard let view, let window = view.window else { return nil }
+        let corner = NSPoint(x: view.bounds.minX, y: view.isFlipped ? view.bounds.maxY : view.bounds.minY)
+        return window.convertPoint(toScreen: view.convert(corner, to: nil))
+    }
+
     func popUp(_ menu: NSMenu) {
         guard let view else { return }
         menu.popUp(positioning: nil, at: NSPoint(x: view.bounds.midX, y: view.bounds.midY), in: view)
+    }
+}
+
+/// Gives a `MenuAnchor` the AppKit view behind a SwiftUI one, so a menu can open from it.
+struct MenuAnchorView: NSViewRepresentable {
+    let anchor: MenuAnchor
+    func makeNSView(context: Context) -> NSView { let view = PassThroughView(); anchor.view = view; return view }
+    func updateNSView(_ view: NSView, context: Context) { anchor.view = view }
+
+    final class PassThroughView: NSView {
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
     }
 }
 

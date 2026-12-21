@@ -22,11 +22,14 @@ func cleanName(_ name: String) -> String {
 struct HueLightResource: Decodable {
     struct Metadata: Decodable {
         let name: String
+        /// The lamp type set in the Hue app ("ceiling_round", "hue_lightstrip"…), for the starting icon.
+        let archetype: String?
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             name = cleanName(try c.decode(String.self, forKey: .name))
+            archetype = (try? c.decodeIfPresent(String.self, forKey: .archetype)) ?? nil
         }
-        private enum CodingKeys: String, CodingKey { case name }
+        private enum CodingKeys: String, CodingKey { case name, archetype }
     }
     struct On: Decodable { let on: Bool }
     struct Dimming: Decodable { let brightness: Double }
@@ -162,11 +165,57 @@ struct Lamp: Identifiable, Equatable {
     var isDimmable = true
     /// The v1 address ("/lights/3"), for bridge timers.
     var v1Path: String? = nil
+    /// The lamp type from the Hue app, if the bridge sent one.
+    var archetype: String? = nil
 
     static func == (a: Lamp, b: Lamp) -> Bool {
         a.id == b.id && a.hueName == b.hueName && a.isOn == b.isOn && a.capability == b.capability &&
         a.brightness == b.brightness && a.xy?.x == b.xy?.x && a.xy?.y == b.xy?.y &&
-        a.mirek == b.mirek && a.isReachable == b.isReachable && a.isDimmable == b.isDimmable
+        a.mirek == b.mirek && a.isReachable == b.isReachable && a.isDimmable == b.isDimmable &&
+        a.archetype == b.archetype
+    }
+}
+
+/// The picture on a lamp's tile. It starts from the lamp's Hue type; a pick in Glow wins.
+enum LampIcon: String, CaseIterable, Identifiable {
+    case bulb, deskLamp, ceilingLight, floorLamp, lightStrip
+
+    var id: String { rawValue }
+
+    var symbol: String {
+        switch self {
+        case .bulb: "lightbulb.fill"
+        case .deskLamp: "lamp.desk.fill"
+        case .ceilingLight: "light.cylindrical.ceiling.fill"
+        case .floorLamp: "lamp.floor.fill"
+        case .lightStrip: "light.strip.2.fill"
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .bulb: "Bulb"
+        case .deskLamp: "Desk lamp"
+        case .ceilingLight: "Ceiling light"
+        case .floorLamp: "Floor lamp"
+        case .lightStrip: "Light strip"
+        }
+    }
+
+    /// The icon for a Hue lamp type. Unknown and bulb types are a bulb.
+    init(archetype: String?) {
+        let type = archetype?.lowercased() ?? ""
+        if type.hasPrefix("ceiling") || type.hasPrefix("pendant") || type == "recessed_ceiling" || type == "hue_centris" {
+            self = .ceilingLight
+        } else if type.hasPrefix("floor") || type == "hue_signe" {
+            self = .floorLamp
+        } else if type.hasPrefix("table") || ["hue_go", "hue_iris", "hue_bloom", "flexible_lamp"].contains(type) {
+            self = .deskLamp
+        } else if type.hasPrefix("hue_lightstrip") || type.hasPrefix("hue_play") || type == "hue_tube" {
+            self = .lightStrip
+        } else {
+            self = .bulb
+        }
     }
 }
 
