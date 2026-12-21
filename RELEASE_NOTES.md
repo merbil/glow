@@ -1,6 +1,6 @@
 # Glow release notes
 
-## 0.5.0: unreleased
+## 0.5.0 (build 17): 2026-12-21
 
 ### Added
 - Lamp icons. Every tile now shows what kind of lamp it is (a bulb, a desk lamp, a ceiling light, a floor lamp or a light strip), and Risograph tiles get one too. Glow starts from the lamp type you set in the Hue app, and you can change any of them in Settings › Lamps & Rooms.
